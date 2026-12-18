@@ -121,7 +121,7 @@ dialog textarea{min-height:70px;resize:vertical}
 <body>
 <div class="top">
   <h1>Brújula <span id="today" style="font-weight:400;color:var(--tx2);font-size:14px"></span></h1>
-  <span id="sync"></span><span style="font-size:11px;color:var(--tx2)">v7</span><span class="sp"></span>
+  <span id="sync"></span><span style="font-size:11px;color:var(--tx2)">v8</span><span class="sp"></span>
   <button id="bHidden" hidden></button>
   <button id="bView">🗓 Agenda</button>
   <button id="bAi" class="primary">✦ Pedir consejo</button>
@@ -556,7 +556,9 @@ $('#aiGo').onclick=()=>{if(!localStorage.getItem(K+'_ai')&&!askLink())return;con
 
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!document.querySelector('dialog[open]'))load()});
 $('#grid').hidden=view==='ag';$('#agenda').hidden=view!=='ag';$('#bView').textContent=view==='ag'?'▦ Tablero':'🗓 Agenda';
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator){const had=!!navigator.serviceWorker.controller;navigator.serviceWorker.register('sw.js').then(r=>r.update()).catch(()=>{});
+  let rl=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!rl&&!document.querySelector('dialog[open]')){rl=true;location.reload()}});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)navigator.serviceWorker.getRegistration().then(r=>r&&r.update())})}
 if(!cfg&&!localStorage.getItem(K+'_data')){$('#bCfg').click()}else load();
 </script>
 </body>
