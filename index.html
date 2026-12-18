@@ -86,6 +86,8 @@ main{padding-bottom:70px}
 .hab .wk{display:flex;gap:3px}
 .hab .sq{width:24px;height:24px;border-radius:5px;border:1px solid var(--bd);background:var(--box);font-size:10px;color:var(--tx2);padding:0;display:flex;align-items:center;justify-content:center}
 .hab .sq.on{background:var(--ok);border-color:var(--ok);color:#fff}
+.hab .sq.av{font-size:12px;font-weight:600;color:var(--tx)}.hab .sq.over{background:var(--bad)!important;color:#fff;border-color:var(--bad)}
+.hab .ct.bad{color:var(--bad);font-weight:600}
 .hab .sq.fut{opacity:.35;cursor:default}.hab .sq.td{outline:2px solid var(--acc)}
 .hab .ct{font-size:12px;min-width:34px;text-align:right}.hab .ct.ok{color:var(--ok);font-weight:600}
 .hab .hist{display:flex;gap:2px}.hab .hist i{width:8px;height:16px;border-radius:2px;background:var(--box)}
@@ -183,7 +185,11 @@ dialog textarea{min-height:70px;resize:vertical}
 
 <dialog id="dlgHab">
   <div style="display:flex;gap:6px"><input id="hIcon" aria-label="Icono" placeholder="🙂" maxlength="8" style="width:58px;text-align:center;font-size:18px"><input id="hName" aria-label="Nombre del hábito" placeholder="Hábito (p. ej. Ejercicio)" style="font-weight:600;font-size:16px"></div>
-  <label>Objetivo semanal</label><select id="hGoal" style="padding:6px;border:1px solid var(--bd);border-radius:7px;background:var(--bg)"></select>
+  <label>Tipo</label><div class="st" id="hType"><button type="button" data-v="do">✓ Hacer</button><button type="button" data-v="avoid">⊘ Evitar (contador)</button></div>
+  <div id="hDo"><label>Objetivo semanal</label><select id="hGoal" style="padding:6px;border:1px solid var(--bd);border-radius:7px;background:var(--bg)"></select></div>
+  <div id="hAv"><label>Máximo por semana (unidades)</label><input id="hMax" type="number" min="0" max="99" style="width:100px">
+  <label>Máximo por día (opcional, vacío = sin límite diario)</label><input id="hDmax" type="number" min="1" max="99" style="width:100px">
+  <p style="font-size:12px;color:var(--tx2);margin:8px 0 0">Cada toque en el día suma 1; mantén pulsado (o clic derecho) para restar.</p></div>
   <div class="foot"><button type="button" id="hDel" class="danger">Borrar hábito</button><span class="sp"></span><button type="button" id="hCancel">Cancelar</button><button type="button" id="hOk" class="primary">Guardar</button></div>
 </dialog>
 
@@ -296,19 +302,36 @@ let showHid={};
 const DN=['L','M','X','J','V','S','D'];
 function monday(off){const x=new Date();x.setHours(0,0,0,0);x.setDate(x.getDate()-((x.getDay()+6)%7)+7*(off||0));return x}
 function weekCount(hb,off){const m=monday(off),D=hb.days||[];let n=0;for(let i=0;i<7;i++){const x=new Date(m);x.setDate(m.getDate()+i);if(D.includes(isoL(x)))n++}return n}
-function streak(hb){let s=weekCount(hb,0)>=hb.goal?1:0;for(let w=-1;w>-60;w--){if(weekCount(hb,w)>=hb.goal)s++;else break}return s}
+function units(hb,off){const m=monday(off),C=hb.cnt||{};let n=0;for(let i=0;i<7;i++){const x=new Date(m);x.setDate(m.getDate()+i);n+=C[isoL(x)]||0}return n}
+function habOk(hb,off){return hb.type==='avoid'?units(hb,off)<=hb.max:weekCount(hb,off)>=hb.goal}
+function daysSince(hb){const C=hb.cnt||{},ks=Object.keys(C).filter(k=>C[k]>0).sort();if(!ks.length)return null;return -dayDiff(ks[ks.length-1])}
+function streak(hb){if(hb.type==='avoid'){let s=habOk(hb,0)?1:0;for(let w=-1;w>-60;w--){if(habOk(hb,w)&&(hb.since||'')<=isoL(monday(w)))s++;else break}return s}let s=weekCount(hb,0)>=hb.goal?1:0;for(let w=-1;w>-60;w--){if(weekCount(hb,w)>=hb.goal)s++;else break}return s}
 function habitsHTML(a,ai){const td=todayStr(),m=monday(0);
-  const open=localStorage.getItem(K+'_hab_'+a.id)!=='0', ok=a.habits.filter(hb=>weekCount(hb,0)>=hb.goal).length;
+  const open=localStorage.getItem(K+'_hab_'+a.id)!=='0', ok=a.habits.filter(hb=>habOk(hb,0)).length;
   const head=`<div class="ht"><span style="flex:1;cursor:pointer" data-act="togHab">${open?'▾':'▸'} Hábitos · esta semana${a.habits.length?' · '+ok+'/'+a.habits.length+' cumplidos':''}</span>${open?'<button data-act="addHab" style="border:none;color:var(--tx2);padding:0 4px" title="Nuevo hábito">+ hábito</button>':''}</div>`;
   if(!open)return `<div class="habs">${head}</div>`;
   return `<div class="habs">${head}`+
   (a.habits.length?'':'<div style="font-size:12px;color:var(--tx2);padding:4px 0">Añade tu primer hábito con «+ hábito».</div>')+
-  a.habits.map((hb,hi)=>{const c=weekCount(hb,0),sk=streak(hb);
+  a.habits.map((hb,hi)=>{if(hb.type==='avoid')return avoidRow(hb,hi,m,td);const c=weekCount(hb,0),sk=streak(hb);
     const sq=DN.map((n,i)=>{const x=new Date(m);x.setDate(m.getDate()+i);const k=isoL(x),fut=k>td;return `<button class="sq${(hb.days||[]).includes(k)?' on':''}${fut?' fut':''}${k===td?' td':''}" data-act="${fut?'':'hday'}" data-hi="${hi}" data-k="${k}" title="${wd(k)}">${n}</button>`}).join('');
     const hist=[-4,-3,-2,-1].map(w=>{const p=Math.min(1,weekCount(hb,w)/hb.goal);return `<i title="${Math.round(p*100)}%" style="background:${p>=1?'var(--ok)':p>0?'color-mix(in srgb,var(--ok) '+Math.round(25+p*45)+'%,var(--box))':'var(--box)'}"></i>`}).join('');
     return `<div class="hab"><span class="hn" data-act="editHab" data-hi="${hi}">${esc(nm(hb))}</span><span class="wk">${sq}</span><span class="ct${c>=hb.goal?' ok':''}">${c}/${hb.goal}</span><span class="hist" title="Últimas 4 semanas">${hist}</span><span class="st" title="Semanas seguidas cumpliendo">${sk?'🔥 '+sk:''}</span></div>`}).join('')+'</div>'}
+function avoidRow(hb,hi,m,td){const C=hb.cnt||{},u=units(hb,0),sk=streak(hb),ds=daysSince(hb);
+  const sq=DN.map((n,i)=>{const x=new Date(m);x.setDate(m.getDate()+i);const k=isoL(x),fut=k>td,v=C[k]||0,over=hb.dmax&&v>hb.dmax;
+    const bg=v&&!over?`style="background:color-mix(in srgb,var(--bad) ${Math.min(85,20+v*15)}%,var(--box));color:${v>=4?'#fff':'var(--tx)'}"`:'';
+    return `<button class="sq av${over?' over':''}${fut?' fut':''}${k===td?' td':''}" ${bg} data-act="${fut?'':'hcnt'}" data-hi="${hi}" data-k="${k}" title="${wd(k)}: ${v}">${v||n}</button>`}).join('');
+  const hist=[-4,-3,-2,-1].map(w=>{const ok=habOk(hb,w),uu=units(hb,w);return `<i title="${uu} uds" style="background:${(hb.since||'')>isoL(monday(w))?'var(--box)':ok?'var(--ok)':'var(--bad)'}"></i>`}).join('');
+  return `<div class="hab"><span class="hn" data-act="editHab" data-hi="${hi}">⊘ ${esc(nm(hb))}</span><span class="wk">${sq}</span><span class="ct${u>hb.max?' bad':' ok'}" title="Esta semana / máximo">${u}/${hb.max}</span><span class="hist" title="Últimas 4 semanas">${hist}</span><span class="st">${sk?'🔥 '+sk+' ':''}${ds?ds+'d sin':''}</span></div>`}
+let lpFired=false,lpT=null;
+function trimCnt(hb){const lim=isoL(new Date(Date.now()-150*864e5));for(const k in hb.cnt)if(k<lim||!hb.cnt[k])delete hb.cnt[k]}
+function decCnt(el){const ai=+el.closest('.area').dataset.ai,hb=S.areas[ai].habits[+el.dataset.hi],k=el.dataset.k;if(hb.cnt&&hb.cnt[k]){hb.cnt[k]--;trimCnt(hb);changed()}}
+$('#grid').addEventListener('pointerdown',e=>{const el=e.target.closest('[data-act=hcnt]');if(!el||e.button===2)return;clearTimeout(lpT);lpT=setTimeout(()=>{lpFired=true;decCnt(el)},550)});
+['pointerup','pointerleave','pointercancel'].forEach(ev=>$('#grid').addEventListener(ev,()=>clearTimeout(lpT)));
+$('#grid').addEventListener('contextmenu',e=>{const el=e.target.closest('[data-act=hcnt]');if(el){e.preventDefault();clearTimeout(lpT);decCnt(el)}});
 let eh=null;
-function openHab(ai,hi){const a=S.areas[ai],hb=hi>=0?a.habits[hi]:{name:'',icon:'',goal:7,days:[]};eh={ai,hi};
+function drawHType(){document.querySelectorAll('#hType button').forEach(b=>b.classList.toggle('on',b.dataset.v===eh.type));$('#hDo').hidden=eh.type==='avoid';$('#hAv').hidden=eh.type!=='avoid'}
+function openHab(ai,hi){const a=S.areas[ai],hb=hi>=0?a.habits[hi]:{name:'',icon:'',goal:7,days:[]};eh={ai,hi,type:hb.type||'do'};
+  $('#hMax').value=hb.max??7;$('#hDmax').value=hb.dmax||'';drawHType();
   $('#hName').value=hb.name;$('#hIcon').value=hb.icon||'';$('#hGoal').innerHTML=[1,2,3,4,5,6,7].map(n=>`<option value="${n}"${n===hb.goal?' selected':''}>${n===7?'Todos los días':n+(n===1?' vez':' veces')+' por semana'}</option>`).join('');
   $('#hDel').hidden=hi<0;$('#dlgHab').showModal();$('#hName').focus()}
 function renderFocus(){const F=[];S.areas.forEach((a,ai)=>(a.boxes||[]).forEach((b,bi)=>(b.tasks||[]).forEach((t,ti)=>{if(t.s)F.push({a,ai,b,bi,t,ti})})));
@@ -388,6 +411,7 @@ $('#grid').addEventListener('click',e=>{
     case'addHab':openHab(ai,-1);return;
     case'togHab':{const k=K+'_hab_'+a.id;localStorage.setItem(k,localStorage.getItem(k)==='0'?'1':'0');render();return}
     case'editHab':openHab(ai,+e.target.closest('[data-hi]').dataset.hi);return;
+    case'hcnt':{if(lpFired){lpFired=false;return}const hb=a.habits[+e.target.dataset.hi],k=e.target.dataset.k;hb.cnt=hb.cnt||{};hb.cnt[k]=(hb.cnt[k]||0)+1;trimCnt(hb);break}
     case'hday':{const hb=a.habits[+e.target.dataset.hi],k=e.target.dataset.k;hb.days=hb.days||[];const i=hb.days.indexOf(k);if(i>=0)hb.days.splice(i,1);else hb.days.push(k);
       const lim=isoL(new Date(Date.now()-150*864e5));hb.days=hb.days.filter(x=>x>=lim);break}
     case'showHid':showHid[a.id]=!showHid[a.id];render();return;
@@ -459,9 +483,11 @@ $('#fTasks').addEventListener('click',e=>{const b=e.target.closest('button');if(
   if(b.dataset.t==='ok'){const t=ed.tasks.splice(i,1)[0];if(t.t.trim()){ed.doneNow.push(t);if(t.r)ed.tasks.push({...t,s:false,d:nextDate(t.d,t.r)})}}
   if(b.dataset.t==='del')ed.tasks.splice(i,1);
   if(b.dataset.t==='up'&&i>0)[ed.tasks[i-1],ed.tasks[i]]=[ed.tasks[i],ed.tasks[i-1]];drawTasks()});
+$('#hType').onclick=e=>{const b=e.target.closest('button');if(b){eh.type=b.dataset.v;drawHType()}};
 $('#hCancel').onclick=()=>$('#dlgHab').close();
 $('#hOk').onclick=()=>{const n=$('#hName').value.trim();if(!n){$('#hName').focus();return}const a=S.areas[eh.ai];
-  const hb=eh.hi>=0?a.habits[eh.hi]:(a.habits.push({id:uid(),days:[]}),a.habits[a.habits.length-1]);hb.name=n;hb.icon=$('#hIcon').value.trim();hb.goal=+$('#hGoal').value;$('#dlgHab').close();changed()};
+  const hb=eh.hi>=0?a.habits[eh.hi]:(a.habits.push({id:uid(),days:[]}),a.habits[a.habits.length-1]);hb.name=n;hb.icon=$('#hIcon').value.trim();hb.goal=+$('#hGoal').value;
+  if(eh.type==='avoid'){if(hb.type!=='avoid'){hb.cnt=hb.cnt||{};hb.since=hb.since||isoL(monday(0))}hb.type='avoid';hb.max=Math.max(0,+$('#hMax').value||0);hb.dmax=+$('#hDmax').value||0}else{hb.type='do'}$('#dlgHab').close();changed()};
 $('#hDel').onclick=()=>{const a=S.areas[eh.ai];if(confirm('¿Borrar el hábito «'+a.habits[eh.hi].name+'» y su historial?')){a.habits.splice(eh.hi,1);$('#dlgHab').close();changed()}};
 $('#fHide').onclick=()=>{ed.hid=!ed.hid;$('#fOk').click()};
 let ea=null;
@@ -511,7 +537,7 @@ function summary(q){
       if(dd!==null&&dd>=7)s+=' · sin actualizar hace '+dd+' días';
       L.push(s)});
     (a.items||[]).forEach(i=>L.push('- '+i.text+' ['+ST[i.status]+']'));
-    (a.habits||[]).forEach(hb=>L.push('- Hábito '+hb.name+': '+weekCount(hb,0)+'/'+hb.goal+' esta semana; semanas anteriores '+[-1,-2,-3,-4].map(w=>weekCount(hb,w)).join(', ')+'; racha '+streak(hb)+' sem'));
+    (a.habits||[]).forEach(hb=>hb.type==='avoid'?L.push('- Evitar '+hb.name+': '+units(hb,0)+' unidades esta semana (máx. '+hb.max+(hb.dmax?', máx. diario '+hb.dmax:'')+'); semanas anteriores '+[-1,-2,-3,-4].map(w=>units(hb,w)).join(', ')+(daysSince(hb)!==null?'; '+daysSince(hb)+' días sin':'')):L.push('- Hábito '+hb.name+': '+weekCount(hb,0)+'/'+hb.goal+' esta semana; semanas anteriores '+[-1,-2,-3,-4].map(w=>weekCount(hb,w)).join(', ')+'; racha '+streak(hb)+' sem'));
     L.push('')});
   const wk=isoL(new Date(Date.now()-7*864e5)),D=(S.done||[]).filter(x=>x.at>=wk);
   if(D.length){L.push('## Hecho en los últimos 7 días ('+D.length+')');D.forEach(x=>L.push('- '+x.at+' · '+x.w+' · '+x.t))}
