@@ -38,6 +38,9 @@ button:hover{background:var(--box)}
 .box .s{margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .box .s.none{color:var(--warn);font-style:italic}
 .box .done{position:absolute;right:6px;bottom:5px;border:none;padding:0 4px;font-size:13px;color:var(--ok)}
+.box.hid{outline:1px dashed var(--tx2);opacity:.6}
+.showhid{border:none;color:var(--tx2);font-size:12px;padding:2px 4px;margin-top:6px}
+.pill b{font-weight:600}
 .addbox{background:none;border:1px dashed var(--bd);color:var(--tx2);min-height:52px;border-radius:8px}
 .li{display:flex;gap:6px;align-items:center;padding:3px 0;border-top:1px solid var(--bd)}
 .li input{flex:1;border:none;background:none;padding:2px 0;min-width:0}
@@ -105,14 +108,20 @@ dialog textarea{min-height:70px;resize:vertical}
   <label>Notas</label><textarea id="fNotes"></textarea>
   <label>Enlaces (uno por línea)</label><textarea id="fLinks" style="min-height:50px"></textarea>
   <div id="links"></div>
-  <div class="foot"><button type="button" id="fDel" class="danger">Borrar caja</button><span class="sp"></span><button type="button" id="fCancel">Cancelar</button><button type="button" id="fOk" class="primary">Guardar</button></div>
+  <div class="foot"><button type="button" id="fDel" class="danger">Borrar caja</button><button type="button" id="fHide"></button><span class="sp"></span><button type="button" id="fCancel">Cancelar</button><button type="button" id="fOk" class="primary">Guardar</button></div>
+</dialog>
+
+<dialog id="dlgArea">
+  <input id="aName" aria-label="Nombre del área" style="font-weight:600;font-size:16px">
+  <label>Color del área</label><div class="sw" id="aCol"></div>
+  <div class="foot"><button type="button" id="aDel" class="danger">Borrar área</button><span class="sp"></span><button type="button" id="aCancel">Cancelar</button><button type="button" id="aOk" class="primary">Guardar</button></div>
 </dialog>
 
 <dialog id="dlgAi">
   <h3 style="margin:0 0 4px;font-size:16px">Pedir consejo a Claude</h3>
   <label>¿Algo concreto? (opcional; vacío = consejo general)</label>
   <textarea id="aiQ" placeholder="Ej.: esta semana voy justo de tiempo, ¿qué priorizo?"></textarea>
-  <p style="font-size:12px;color:var(--tx2);margin:8px 0 0">Se copia el estado del tablero y se abre tu proyecto de Claude: allí solo tienes que pegar (Ctrl+V o mantener pulsado → Pegar). <a href="#" id="aiLink" style="color:var(--acc)">Cambiar enlace del proyecto</a></p>
+  <p style="font-size:12px;color:var(--tx2);margin:8px 0 0">Se abre tu proyecto de Claude con el estado del tablero ya escrito. Si no aparece, está copiado: pega con Ctrl+V (o mantener pulsado → Pegar). <a href="#" id="aiLink" style="color:var(--acc)">Cambiar enlace del proyecto</a></p>
   <div class="foot"><button type="button" id="aiCancel">Cancelar</button><span class="sp"></span><button type="button" id="aiGo" class="primary">Copiar y abrir Claude</button></div>
 </dialog>
 
@@ -173,15 +182,17 @@ function dayDiff(d){return Math.round((new Date(d+'T00:00')-new Date(todayStr()+
 
 function renderDates(){
   const L=[];
-  S.areas.forEach((a,ai)=>(a.boxes||[]).forEach((b,bi)=>(b.tasks||[]).forEach(t=>{if(t.d&&dayDiff(t.d)<=30)L.push({d:t.d,txt:b.name+' · '+t.t,ai,bi})})));
+  S.areas.forEach((a,ai)=>{if(a.hidden)return;(a.boxes||[]).forEach((b,bi)=>{if(b.hidden)return;const c=b.color||a.color||'';(b.tasks||[]).forEach(t=>{if(t.d&&dayDiff(t.d)<=30)L.push({d:t.d,txt:b.name+' · '+t.t,ai,bi,c})})})});
   L.sort((x,y)=>x.d.localeCompare(y.d));
-  $('#dates').innerHTML=L.length?'<span style="font-size:12px;color:var(--tx2)">Próximas fechas</span>'+L.slice(0,10).map(x=>{const n=dayDiff(x.d);return `<button class="pill ${n<0?'late':n<=7?'soon':''}" data-ai="${x.ai}" data-bi="${x.bi}">${n<0?'Vencido':fmt(x.d)} · ${esc(x.txt)}</button>`}).join(''):'';
+  $('#dates').innerHTML=L.length?'<span style="font-size:12px;color:var(--tx2)">Próximas fechas</span>'+L.slice(0,10).map(x=>{const n=dayDiff(x.d);const st=x.c?`style="background:color-mix(in srgb,${x.c} 22%,transparent);color:var(--tx);box-shadow:inset 3px 0 0 ${x.c}"`:'';
+    const when=n<0?'<b>⚠ Vencido</b>':n===0?'<b>Hoy</b>':n<=7?'<b>'+fmt(x.d)+'</b>':fmt(x.d);
+    return `<button class="pill ${x.c?'':n<0?'late':n<=7?'soon':''}" ${st} data-ai="${x.ai}" data-bi="${x.bi}">${when} · ${esc(x.txt)}</button>`}).join(''):'';
 }
 
 function boxHTML(b,ai,bi){
   const t=b.tasks||[], f=t[0], stale=b.updated&&Date.now()-b.updated>STALE;
   const c=COLS.includes(b.color)&&b.color?`style="background:color-mix(in srgb,${b.color} 20%,var(--box));box-shadow:inset 4px 0 0 ${b.color}"`:'';
-  return `<div class="box${stale?' stale':''}" ${c} data-ai="${ai}" data-bi="${bi}" title="${stale?'Sin actualizar hace más de 14 días':''}">
+  return `<div class="box${stale?' stale':''}${b.hidden?' hid':''}" ${c} data-ai="${ai}" data-bi="${bi}" title="${stale?'Sin actualizar hace más de 14 días':''}">
     <div class="t"><span class="dot ${b.status}"></span><span class="n">${esc(b.name)}</span>${f&&f.d?`<span class="d">${fmt(f.d)}</span>`:''}</div>
     <div class="s${f?'':' none'}">${f?esc(f.t):'Sin próxima acción'}</div>
     ${t.length>1?`<span class="more">+${t.length-1}</span>`:''}
@@ -189,6 +200,7 @@ function boxHTML(b,ai,bi){
   </div>`;
 }
 
+let showHid={};
 function render(){
   $('#today').textContent=new Date().toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'});
   renderDates();
@@ -197,16 +209,19 @@ function render(){
   $('#grid').innerHTML=S.areas.map((a,ai)=>{
     if(a.hidden)return'';
     const list=a.type==='list';
-    const dots=(list?a.items:a.boxes).map(b=>`<span class="dot ${b.status}"></span>`).join('');
+    const vb=list?[]:a.boxes.map((b,bi)=>({b,bi})).filter(o=>!o.b.hidden||showHid[a.id]), nh=list?0:a.boxes.filter(b=>b.hidden).length;
+    const dots=(list?a.items:a.boxes.filter(b=>!b.hidden)).map(b=>`<span class="dot ${b.status}"></span>`).join('');
     const body=list
       ?a.items.map((it,ii)=>`<div class="li"><span class="dot ${it.status}" data-act="cyc" data-ii="${ii}" title="Cambiar estado"></span><input value="${esc(it.text)}" data-ii="${ii}"><button class="x" data-act="delItem" data-ii="${ii}" title="Quitar">×</button></div>`).join('')
         +`<div class="li"><span class="dot p" style="opacity:.3"></span><input placeholder="Añadir y pulsar Enter" data-new="1"></div>`
-      :`<div class="boxes">${a.boxes.map((b,bi)=>boxHTML(b,ai,bi)).join('')}<button class="addbox" data-act="addBox">+ Caja</button></div>`;
-    return `<section class="area" data-ai="${ai}" style="grid-column:span ${a.span}">
+      :`<div class="boxes">${vb.map(o=>boxHTML(o.b,ai,o.bi)).join('')}<button class="addbox" data-act="addBox">+ Caja</button></div>`
+        +(nh?`<button class="showhid" data-act="showHid">${showHid[a.id]?'Esconder ocultas':'Ver ocultas ('+nh+')'}</button>`:'');
+    const ac=COLS.includes(a.color)&&a.color?`;background:color-mix(in srgb,${a.color} 9%,var(--card));border-color:color-mix(in srgb,${a.color} 45%,var(--bd));box-shadow:inset 0 4px 0 ${a.color}`:'';
+    return `<section class="area" data-ai="${ai}" style="grid-column:span ${a.span}${ac}">
       <header><h2>${esc(a.name)}</h2><span class="dots">${dots}</span>
       <button data-act="up" title="Subir">↑</button><button data-act="down" title="Bajar">↓</button>
       <button data-act="narrow" title="Encoger">−</button><button data-act="wide" title="Ensanchar">+</button>
-      <button data-act="rename" title="Renombrar o borrar área">✎</button><button data-act="hide" title="Ocultar">⊘</button></header>${body}</section>`;
+      <button data-act="rename" title="Nombre, color o borrar área">✎</button><button data-act="hide" title="Ocultar">⊘</button></header>${body}</section>`;
   }).join('');
 }
 
@@ -224,8 +239,8 @@ $('#grid').addEventListener('click',e=>{
     case'narrow':a.span=Math.max(1,a.span-1);break;
     case'wide':a.span=Math.min(4,a.span+1);break;
     case'hide':a.hidden=true;break;
-    case'rename':{const n=prompt('Nombre del área (déjalo vacío para borrarla):',a.name);if(n===null)return;
-      if(!n.trim()){if(confirm('¿Borrar el área «'+a.name+'» y todo su contenido?'))S.areas.splice(ai,1);else return}else a.name=n.trim();break}
+    case'rename':openArea(ai);return;
+    case'showHid':showHid[a.id]=!showHid[a.id];render();return;
     case'addBox':{const n=prompt('Nombre de la nueva caja:');if(!n||!n.trim())return;
       a.boxes.push({id:uid(),name:n.trim(),status:'v',tasks:[],notes:'',links:'',updated:Date.now()});changed();openBox(ai,a.boxes.length-1);return}
     case'cyc':{const o='vmxp',it=a.items[ii];it.status=o[(o.indexOf(it.status)+1)%4];break}
@@ -251,7 +266,7 @@ function openBox(ai,bi){
   const b=S.areas[ai].boxes[bi];
   ed={ai,bi,col:b.color||'',st:b.status,tasks:JSON.parse(JSON.stringify(b.tasks||[]))};
   $('#fName').value=b.name;$('#fNotes').value=b.notes||'';$('#fLinks').value=b.links||'';
-  drawSt();drawCol();drawTasks();drawLinks();$('#dlg').showModal();
+  ed.hid=!!b.hidden;$('#fHide').textContent=ed.hid?'Mostrar caja':'Ocultar caja';drawSt();drawCol();drawTasks();drawLinks();$('#dlg').showModal();
 }
 function drawSt(){document.querySelectorAll('#fSt button').forEach(x=>x.classList.toggle('on',x.dataset.s===ed.st))}
 function drawCol(){$('#fCol').innerHTML=COLS.map(c=>`<button type="button" data-c="${c}" class="${c===ed.col?'on':''}" title="${c?'':'Sin color'}" style="background:${c||'var(--box)'}">${c?'':'∅'}</button>`).join('')}
@@ -271,10 +286,18 @@ $('#fTasks').addEventListener('input',e=>{const i=+e.target.closest('.task').dat
 $('#fTasks').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.closest('.task').dataset.i;
   if(b.dataset.t==='ok'||b.dataset.t==='del')ed.tasks.splice(i,1);
   if(b.dataset.t==='up'&&i>0)[ed.tasks[i-1],ed.tasks[i]]=[ed.tasks[i],ed.tasks[i-1]];drawTasks()});
+$('#fHide').onclick=()=>{ed.hid=!ed.hid;$('#fOk').click()};
+let ea=null;
+function openArea(ai){const a=S.areas[ai];ea={ai,col:a.color||''};$('#aName').value=a.name;drawACol();$('#dlgArea').showModal()}
+function drawACol(){$('#aCol').innerHTML=COLS.map(c=>`<button type="button" data-c="${c}" class="${c===ea.col?'on':''}" style="background:${c||'var(--box)'}">${c?'':'∅'}</button>`).join('')}
+$('#aCol').onclick=e=>{const x=e.target.closest('button');if(x){ea.col=x.dataset.c;drawACol()}};
+$('#aCancel').onclick=()=>$('#dlgArea').close();
+$('#aOk').onclick=()=>{const a=S.areas[ea.ai];a.name=$('#aName').value.trim()||a.name;a.color=ea.col;$('#dlgArea').close();changed()};
+$('#aDel').onclick=()=>{const a=S.areas[ea.ai];if(confirm('¿Borrar el área «'+a.name+'» y todo su contenido?')){S.areas.splice(ea.ai,1);$('#dlgArea').close();changed()}};
 $('#fCancel').onclick=()=>$('#dlg').close();
 $('#fOk').onclick=()=>{
   const b=S.areas[ed.ai].boxes[ed.bi];
-  b.name=$('#fName').value.trim()||b.name;b.status=ed.st;b.color=ed.col;b.tasks=ed.tasks.filter(t=>t.t.trim());
+  b.name=$('#fName').value.trim()||b.name;b.status=ed.st;b.color=ed.col;b.hidden=ed.hid;b.tasks=ed.tasks.filter(t=>t.t.trim());
   b.notes=$('#fNotes').value;b.links=$('#fLinks').value;b.updated=Date.now();$('#dlg').close();changed();
 };
 $('#fDel').onclick=()=>{const a=S.areas[ed.ai];if(confirm('¿Borrar la caja «'+a.boxes[ed.bi].name+'»?')){a.boxes.splice(ed.bi,1);$('#dlg').close();changed()}};
@@ -304,7 +327,7 @@ function summary(q){
   S.areas.forEach(a=>{
     L.push('## '+a.name+(a.hidden?' (oculta)':''));
     (a.boxes||[]).forEach(b=>{const t=b.tasks||[],dd=b.updated?Math.floor((Date.now()-b.updated)/864e5):null;
-      let s='- '+b.name+' ['+ST[b.status]+']';
+      let s='- '+b.name+(b.hidden?' (oculta)':'')+' ['+ST[b.status]+']';
       s+=t[0]?' · Próxima: '+t[0].t+(t[0].d?' ('+t[0].d+')':''):' · Sin próxima acción';
       if(t.length>1)s+=' · Otras: '+t.slice(1).map(x=>x.t+(x.d?' ('+x.d+')':'')).join('; ');
       if(b.notes)s+=' · Notas: '+b.notes.replace(/\s+/g,' ');
@@ -320,9 +343,11 @@ function askLink(){const u=prompt('Pega el enlace de tu proyecto de Claude (http
 $('#bAi').onclick=()=>{$('#aiQ').value='';$('#dlgAi').showModal();$('#aiQ').focus()};
 $('#aiCancel').onclick=()=>$('#dlgAi').close();
 $('#aiLink').onclick=e=>{e.preventDefault();askLink()};
-$('#aiGo').onclick=()=>{if(!localStorage.getItem(K+'_ai')&&!askLink())return;copyText(summary($('#aiQ').value));window.open(localStorage.getItem(K+'_ai'),'_blank');$('#dlgAi').close()};
+$('#aiGo').onclick=()=>{if(!localStorage.getItem(K+'_ai')&&!askLink())return;const txt=summary($('#aiQ').value),base=localStorage.getItem(K+'_ai');copyText(txt);
+  const u=base+(base.includes('?')?'&':'?')+'q='+encodeURIComponent(txt);
+  window.open(u.length<8000?u:base,'_blank');$('#dlgAi').close()};
 
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('#dlg').open&&!$('#dlgAi').open)load()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!document.querySelector('dialog[open]'))load()});
 if(!cfg&&!localStorage.getItem(K+'_data')){$('#bCfg').click()}else load();
 </script>
 </body>
