@@ -298,7 +298,10 @@ function monday(off){const x=new Date();x.setHours(0,0,0,0);x.setDate(x.getDate(
 function weekCount(hb,off){const m=monday(off),D=hb.days||[];let n=0;for(let i=0;i<7;i++){const x=new Date(m);x.setDate(m.getDate()+i);if(D.includes(isoL(x)))n++}return n}
 function streak(hb){let s=weekCount(hb,0)>=hb.goal?1:0;for(let w=-1;w>-60;w--){if(weekCount(hb,w)>=hb.goal)s++;else break}return s}
 function habitsHTML(a,ai){const td=todayStr(),m=monday(0);
-  return `<div class="habs"><div class="ht"><span style="flex:1">Hábitos · esta semana</span><button data-act="addHab" style="border:none;color:var(--tx2);padding:0 4px" title="Nuevo hábito">+ hábito</button></div>`+
+  const open=localStorage.getItem(K+'_hab_'+a.id)!=='0', ok=a.habits.filter(hb=>weekCount(hb,0)>=hb.goal).length;
+  const head=`<div class="ht"><span style="flex:1;cursor:pointer" data-act="togHab">${open?'▾':'▸'} Hábitos · esta semana${a.habits.length?' · '+ok+'/'+a.habits.length+' cumplidos':''}</span>${open?'<button data-act="addHab" style="border:none;color:var(--tx2);padding:0 4px" title="Nuevo hábito">+ hábito</button>':''}</div>`;
+  if(!open)return `<div class="habs">${head}</div>`;
+  return `<div class="habs">${head}`+
   (a.habits.length?'':'<div style="font-size:12px;color:var(--tx2);padding:4px 0">Añade tu primer hábito con «+ hábito».</div>')+
   a.habits.map((hb,hi)=>{const c=weekCount(hb,0),sk=streak(hb);
     const sq=DN.map((n,i)=>{const x=new Date(m);x.setDate(m.getDate()+i);const k=isoL(x),fut=k>td;return `<button class="sq${(hb.days||[]).includes(k)?' on':''}${fut?' fut':''}${k===td?' td':''}" data-act="${fut?'':'hday'}" data-hi="${hi}" data-k="${k}" title="${wd(k)}">${n}</button>`}).join('');
@@ -383,6 +386,7 @@ $('#grid').addEventListener('click',e=>{
     case'rename':openArea(ai);return;
     case'openBox':openBox(ai,+e.target.dataset.bi);return;
     case'addHab':openHab(ai,-1);return;
+    case'togHab':{const k=K+'_hab_'+a.id;localStorage.setItem(k,localStorage.getItem(k)==='0'?'1':'0');render();return}
     case'editHab':openHab(ai,+e.target.closest('[data-hi]').dataset.hi);return;
     case'hday':{const hb=a.habits[+e.target.dataset.hi],k=e.target.dataset.k;hb.days=hb.days||[];const i=hb.days.indexOf(k);if(i>=0)hb.days.splice(i,1);else hb.days.push(k);
       const lim=isoL(new Date(Date.now()-150*864e5));hb.days=hb.days.filter(x=>x>=lim);break}
