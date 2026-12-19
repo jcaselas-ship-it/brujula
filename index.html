@@ -228,7 +228,8 @@ const STALE=14*864e5;
 const nm=o=>(o.icon?o.icon+' ':'')+o.name;
 const REP={'':'No se repite',w:'↻ Cada semana',m:'↻ Cada mes',q:'↻ Cada trimestre',f:'↻ Trimestral Hacienda (20 abr·20 jul·20 oct·30 ene)',y:'↻ Cada año'};
 function nextDate(d,r){const x=new Date((d||todayStr())+'T00:00');if(r==='f'){const y=x.getFullYear();const C=[y+'-01-30',y+'-04-20',y+'-07-20',y+'-10-20',(y+1)+'-01-30'];const k=isoL(x);return C.find(c=>c>k)}
-  if(r==='q')x.setMonth(x.getMonth()+3);if(r==='w')x.setDate(x.getDate()+7);if(r==='m')x.setMonth(x.getMonth()+1);if(r==='y')x.setFullYear(x.getFullYear()+1);return isoL(x)}
+  const addM=n=>{const dd=x.getDate();x.setDate(1);x.setMonth(x.getMonth()+n);x.setDate(Math.min(dd,new Date(x.getFullYear(),x.getMonth()+1,0).getDate()))};
+  if(r==='q')addM(3);if(r==='w')x.setDate(x.getDate()+7);if(r==='m')addM(1);if(r==='y')x.setFullYear(x.getFullYear()+1);return isoL(x)}
 function logDone(a,b,t){S.done=S.done||[];S.done.unshift({t:t.t,w:nm(b),a:a.name,at:todayStr()});S.done=S.done.slice(0,500)}
 function completeTask(a,b,i){const t=b.tasks.splice(i,1)[0];logDone(a,b,t);if(t.r)b.tasks.push({...t,s:false,d:nextDate(t.d,t.r)});b.updated=Date.now()}
 function starCount(skip){let n=0;S.areas.forEach(a=>(a.boxes||[]).forEach(b=>{if(b!==skip)(b.tasks||[]).forEach(t=>{if(t.s)n++})}));return n}
