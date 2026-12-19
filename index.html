@@ -92,6 +92,8 @@ main{padding-bottom:70px}
 .hab .ct{font-size:12px;min-width:34px;text-align:right}.hab .ct.ok{color:var(--ok);font-weight:600}
 .hab .hist{display:flex;gap:2px}.hab .hist i{width:8px;height:16px;border-radius:2px;background:var(--box)}
 .hab .st{font-size:12px;color:var(--tx2);min-width:38px}
+#pvList .op{display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-top:1px solid var(--bd);font-size:13px}
+#pvList .op.warn span{color:var(--warn)}
 .addbox{background:none;border:1px dashed var(--bd);color:var(--tx2);min-height:52px;border-radius:8px}
 .li{display:flex;gap:6px;align-items:center;padding:3px 0;border-top:1px solid var(--bd)}
 .li input{flex:1;border:none;background:none;padding:2px 0;min-width:0}
@@ -121,10 +123,11 @@ dialog textarea{min-height:70px;resize:vertical}
 <body>
 <div class="top">
   <h1>Brújula <span id="today" style="font-weight:400;color:var(--tx2);font-size:14px"></span></h1>
-  <span id="sync"></span><span style="font-size:11px;color:var(--tx2)">v8</span><span class="sp"></span>
+  <span id="sync"></span><span style="font-size:11px;color:var(--tx2)">v9</span><span class="sp"></span>
   <button id="bHidden" hidden></button>
   <button id="bView">🗓 Agenda</button>
   <button id="bAi" class="primary">✦ Pedir consejo</button>
+  <button id="bPaste" title="Aplicar cambios propuestos por Claude">⇩ Pegar de Claude</button>
   <button id="bDone" title="Tareas hechas">✓ Hechas</button>
   <button id="bArea">+ Área</button>
   <button id="bExport" title="Descargar copia de seguridad">⤓ Copia</button>
@@ -191,6 +194,14 @@ dialog textarea{min-height:70px;resize:vertical}
   <label>Máximo por día (opcional, vacío = sin límite diario)</label><input id="hDmax" type="number" min="1" max="99" style="width:100px">
   <p style="font-size:12px;color:var(--tx2);margin:8px 0 0">Cada toque en el día suma 1; mantén pulsado (o clic derecho) para restar.</p></div>
   <div class="foot"><button type="button" id="hDel" class="danger">Borrar hábito</button><span class="sp"></span><button type="button" id="hCancel">Cancelar</button><button type="button" id="hOk" class="primary">Guardar</button></div>
+</dialog>
+
+<dialog id="dlgPaste">
+  <h3 style="margin:0 0 4px;font-size:16px">Pegar de Claude</h3>
+  <p style="font-size:12px;color:var(--tx2);margin:0">Pega aquí el bloque BRUJULA que te dio Claude. Verás qué va a cambiar antes de aplicarlo.</p>
+  <textarea id="pText" style="min-height:110px;font-family:monospace;font-size:12px" placeholder="BRUJULA { ... }"></textarea>
+  <div id="pvList"></div>
+  <div class="foot"><button type="button" id="pCancel">Cancelar</button><span class="sp"></span><button type="button" id="pCheck">Revisar</button><button type="button" id="pApply" class="primary" hidden>Aplicar marcados</button></div>
 </dialog>
 
 <dialog id="dlgArea">
@@ -329,6 +340,36 @@ $('#grid').addEventListener('pointerdown',e=>{const el=e.target.closest('[data-a
 ['pointerup','pointerleave','pointercancel'].forEach(ev=>$('#grid').addEventListener(ev,()=>clearTimeout(lpT)));
 $('#grid').addEventListener('contextmenu',e=>{const el=e.target.closest('[data-act=hcnt]');if(el){e.preventDefault();clearTimeout(lpT);decCnt(el)}});
 let eh=null;
+const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+const CNAME={rojo:COLS[1],naranja:COLS[2],amarillo:COLS[3],verde:COLS[4],azul:COLS[5],morado:COLS[6],ninguno:'',sin:''};
+const SNAME={v:'v',m:'m',x:'x',p:'p',bien:'v',verde:'v',atencion:'m',amarillo:'m',urgente:'x',rojo:'x',aparcado:'p',gris:'p'};
+function findArea(n){return S.areas.find(a=>norm(a.name)===norm(n))}
+function findBox(an,bn){const As=an&&findArea(an)?[findArea(an)]:S.areas;for(const a of As)for(const b of (a.boxes||[]))if(norm(b.name)===norm(bn))return {a,b};return null}
+let PV=[];
+function planOps(ops){return ops.map(o=>{const op=(o.op||'').toLowerCase(),r={o,ok:true,txt:''};const where=(o.area?o.area+' › ':'')+(o.box||'');
+  const fb=o.box?findBox(o.area,o.box):null;
+  switch(op){
+    case'task':if(!o.t){r.ok=false;r.txt='Tarea sin texto';break}
+      r.txt=fb?`Añadir tarea a ${nm(fb.b)}: «${o.t}»`:`Caja «${where}» no encontrada → Bandeja: «${o.t}»`;
+      if(o.d)r.txt+=` · ${o.l?'⏳ límite ':''}${fmt(o.d)}`;if(o.r&&REP[o.r])r.txt+=' · '+REP[o.r];if(o.s)r.txt+=' · ★';r.warn=!fb;break;
+    case'status':r.ok=!!(fb&&SNAME[norm(o.v)]);r.txt=r.ok?`${nm(fb.b)}: estado → ${ST[SNAME[norm(o.v)]]}`:`No se puede cambiar el estado de «${where}»`;break;
+    case'color':r.ok=!!(fb&&norm(o.c) in CNAME);r.txt=r.ok?`${nm(fb.b)}: color → ${o.c}`:`No se puede colorear «${where}»`;break;
+    case'note':r.ok=!!(fb&&o.text);r.txt=r.ok?`${nm(fb.b)}: añadir nota «${o.text}»`:`Nota no aplicable a «${where}»`;break;
+    case'box':{const a=findArea(o.area);r.ok=!!(a&&a.boxes&&o.box&&!fb);r.txt=r.ok?`Crear caja «${(o.icon?o.icon+' ':'')+o.box}» en ${nm(a)}`:(fb?`La caja «${o.box}» ya existe`:`Área «${o.area||'?'}» no encontrada`);break}
+    case'item':{const a=findArea(o.area);r.ok=!!(a&&a.type==='list'&&o.t);r.txt=r.ok?`Añadir a ${nm(a)}: «${o.t}»`:`Lista «${o.area||'?'}» no encontrada`;break}
+    case'inbox':r.ok=!!o.t;r.txt=`Bandeja: «${o.t||''}»${o.d?' · '+fmt(o.d):''}`;break;
+    default:r.ok=false;r.txt='Operación desconocida: '+(o.op||'?');
+  }return r})}
+function applyOp(o){const op=(o.op||'').toLowerCase(),fb=o.box?findBox(o.area,o.box):null;
+  const touch=b=>b.updated=Date.now();
+  if(op==='task'){const t={t:String(o.t),d:/^\d{4}-\d{2}-\d{2}$/.test(o.d||'')?o.d:''};if(o.l)t.l=true;if(REP[o.r]&&o.r)t.r=o.r;
+    if(o.s&&starCount()<3)t.s=true;if(fb){fb.b.tasks=fb.b.tasks||[];fb.b.tasks.push(t);touch(fb.b)}else{S.inbox=S.inbox||[];S.inbox.push({t:(o.box?o.box+': ':'')+t.t,d:t.d})}}
+  if(op==='status'){fb.b.status=SNAME[norm(o.v)];touch(fb.b)}
+  if(op==='color'){fb.b.color=CNAME[norm(o.c)];touch(fb.b)}
+  if(op==='note'){fb.b.notes=(fb.b.notes?fb.b.notes+'\n':'')+o.text;touch(fb.b)}
+  if(op==='box'){findArea(o.area).boxes.push({id:uid(),name:String(o.box),icon:o.icon||'',status:SNAME[norm(o.v)]||'v',tasks:[],notes:'',links:'',updated:Date.now()})}
+  if(op==='item'){findArea(o.area).items.push({id:uid(),text:String(o.t),status:'v'})}
+  if(op==='inbox'){S.inbox=S.inbox||[];S.inbox.push({t:String(o.t),d:/^\d{4}-\d{2}-\d{2}$/.test(o.d||'')?o.d:''})}}
 function drawHType(){document.querySelectorAll('#hType button').forEach(b=>b.classList.toggle('on',b.dataset.v===eh.type));$('#hDo').hidden=eh.type==='avoid';$('#hAv').hidden=eh.type!=='avoid'}
 function openHab(ai,hi){const a=S.areas[ai],hb=hi>=0?a.habits[hi]:{name:'',icon:'',goal:7,days:[]};eh={ai,hi,type:hb.type||'do'};
   $('#hMax').value=hb.max??7;$('#hDmax').value=hb.dmax||'';drawHType();
@@ -447,6 +488,12 @@ $('#bDone').onclick=()=>{const D=S.done||[],td=todayStr(),dow=(new Date().getDay
   let last='',out='';D.slice(0,200).forEach(x=>{if(x.at!==last){last=x.at;out+=`<div class="day">${x.at===td?'Hoy':wd(x.at)}</div>`}out+=`<div class="di">✓ ${esc(x.t)} <span style="color:var(--tx2)">· ${esc(x.w)}</span></div>`});
   $('#doneList').innerHTML=out||'<p style="color:var(--tx2)">Aún no hay tareas hechas. Se guardan al pulsar ✓.</p>';$('#dlgDone').showModal()};
 $('#dCancel').onclick=()=>$('#dlgDone').close();
+$('#bPaste').onclick=()=>{$('#pText').value='';$('#pvList').innerHTML='';$('#pApply').hidden=true;$('#dlgPaste').showModal();$('#pText').focus()};
+$('#pCancel').onclick=()=>$('#dlgPaste').close();
+$('#pCheck').onclick=()=>{const s=$('#pText').value,i=s.indexOf('{'),j=s.lastIndexOf('}');let d;
+  try{d=JSON.parse(s.slice(i,j+1));if(!Array.isArray(d.ops))throw 0}catch(_){$('#pvList').innerHTML='<p style="color:var(--bad);font-size:13px">No encuentro un bloque BRUJULA válido. Copia el bloque entero, desde la llave { hasta la }.</p>';$('#pApply').hidden=true;return}
+  PV=planOps(d.ops);$('#pvList').innerHTML=PV.map((r,k)=>`<label class="op${r.warn?' warn':''}"><input type="checkbox" data-k="${k}" ${r.ok?'checked':'disabled'}><span>${esc(r.txt)}</span></label>`).join('');$('#pApply').hidden=!PV.some(r=>r.ok)};
+$('#pApply').onclick=()=>{let n=0;document.querySelectorAll('#pvList input:checked').forEach(c=>{applyOp(PV[+c.dataset.k].o);n++});$('#dlgPaste').close();if(n)changed();setSync(n+' cambio(s) aplicados desde Claude')};
 $('#bView').onclick=()=>setView(view==='ag'?'tab':'ag');
 $('#agenda').addEventListener('click',e=>{const b=e.target.closest('[data-ag]');
   if(b){const k=b.dataset.ag;if(k==='list'||k==='month'){agMode=k;localStorage.setItem(K+'_agmode',k)}
